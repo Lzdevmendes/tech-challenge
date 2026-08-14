@@ -1,0 +1,63 @@
+<h2>{{ emEdicao() ? 'Editar beneficiário' : 'Novo beneficiário' }}</h2>
+
+@if (carregando()) {
+  <p class="aviso">Carregando...</p>
+} @else {
+  @if (erro()) {
+    <p class="aviso erro">{{ erro() }}</p>
+  }
+
+  <form [formGroup]="form" (ngSubmit)="salvar()">
+    <label>
+      Nome completo
+      <input type="text" formControlName="nomeCompleto" />
+      @if (form.controls.nomeCompleto.touched && form.controls.nomeCompleto.invalid) {
+        <span class="erro-campo">Informe um nome entre 3 e 120 caracteres.</span>
+      }
+    </label>
+
+    <label>
+      CPF
+      <input type="text" formControlName="cpf" maxlength="11" placeholder="Somente números" />
+      @if (form.controls.cpf.touched && form.controls.cpf.invalid) {
+        <span class="erro-campo">CPF precisa ter 11 dígitos numéricos.</span>
+      }
+    </label>
+
+    <label>
+      Data de nascimento
+      <input type="date" formControlName="dataNascimento" />
+      @if (form.controls.dataNascimento.touched && form.controls.dataNascimento.invalid) {
+        <span class="erro-campo">Informe uma data de nascimento no passado.</span>
+      }
+    </label>
+
+    <label>
+      Plano
+      <select formControlName="planoId">
+        <option value="" disabled>Selecione um plano</option>
+        @for (plano of planos(); track plano.id) {
+          <option [value]="plano.id">{{ plano.nome }}</option>
+        }
+      </select>
+      @if (form.controls.planoId.touched && form.controls.planoId.invalid) {
+        <span class="erro-campo">Selecione um plano.</span>
+      }
+    </label>
+
+    @if (emEdicao()) {
+      <label>
+        Situação
+        <select formControlName="status">
+          <option value="ATIVO">Ativo</option>
+          <option value="INATIVO">Inativo</option>
+        </select>
+      </label>
+    }
+
+    <div class="acoes">
+      <button type="submit" [disabled]="salvando()">{{ salvando() ? 'Salvando...' : 'Salvar' }}</button>
+      <button type="button" (click)="cancelar()">Cancelar</button>
+    </div>
+  </form>
+}
