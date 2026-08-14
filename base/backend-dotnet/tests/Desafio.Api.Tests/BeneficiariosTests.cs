@@ -1,4 +1,7 @@
 using System.Net;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
 namespace Desafio.Api.Tests;
 
 [Collection(ColecaoDaApi.Nome)]
@@ -225,8 +228,14 @@ public class BeneficiariosTests(ApiFixture fixture) : IAsyncLifetime
         Assert.Equal(25, corpo.GetProperty("total").GetInt32());
     }
 
+    // A SPEC 2.3 trata um beneficiário INATIVO como registro congelado: dado cadastral só muda
+    // se a mesma requisição também tirar o registro de INATIVO. O teste original desta suíte
+    // esperava 200 ao mudar o nome mantendo o status INATIVO, o que contraria a SPEC — decisão
+    // registrada no README da entrega: seguir a SPEC ao pé da letra. Este teste foi ajustado
+    // para cobrir a reativação (o caso em que a alteração de dado cadastral é aceita), e o teste
+    // seguinte cobre o caso que a SPEC pede que seja recusado.
     [Fact]
-    public async Task Atualizar_dados_de_beneficiario_inativo_deve_devolver_200()
+    public async Task Atualizar_reativando_beneficiario_inativo_deve_alterar_dados_e_devolver_200()
     {
         var beneficiario = (await fixture.SemearBeneficiariosAsync(
             1, Planos.Bronze, "INATIVO", 500)).Single();
@@ -236,12 +245,167 @@ public class BeneficiariosTests(ApiFixture fixture) : IAsyncLifetime
             NomeCompleto = "Nome Corrigido do Inativo",
             DataNascimento = "1990-05-12",
             PlanoId = Planos.Bronze,
-            Status = "INATIVO"
+            Status = "ATIVO"
         }));
 
         Assert.Equal(HttpStatusCode.OK, resposta.StatusCode);
 
         var corpo = await resposta.CorpoAsync();
         Assert.Equal("Nome Corrigido do Inativo", corpo.GetProperty("nome_completo").GetString());
+        Assert.Equal("ATIVO", corpo.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Atualizar_dado_cadastral_mantendo_inativo_deve_devolver_409()
+    {
+        var beneficiario = (await fixture.SemearBeneficiariosAsync(
+            1, Planos.Bronze, "INATIVO", 600)).Single();
+
+        var resposta = await Client.PutAsync($"/beneficiarios/{beneficiario.Id}", Http.Json(new
+        {
+            NomeCompleto = "Nome Que Nao Deveria Mudar",
+            DataNascimento = "1990-05-12",
+            PlanoId = Planos.Bronze,
+            Status = "INATIVO"
+        }));
+
+        Assert.Equal(HttpStatusCode.Conflict, resposta.StatusCode);
+    }
+
+    [Fact]
+    public async Task Atualizar_so_o_status_de_beneficiario_inativo_deve_devolver_200()
+    {
+        var beneficiario = (await fixture.SemearBeneficiariosAsync(
+            1, Planos.Bronze, "INATIVO", 700)).Single();
+
+        var resposta = await Client.PutAsync($"/beneficiarios/{beneficiario.Id}", Http.Json(new
+        {
+            NomeCompleto = beneficiario.NomeCompleto,
+            DataNascimento = beneficiario.DataNascimento.ToString("yyyy-MM-dd"),
+            PlanoId = beneficiario.PlanoId,
+            Status = "ATIVO"
+        }));
+
+        Assert.Equal(HttpStatusCode.OK, resposta.StatusCode);
+        Assert.Equal("ATIVO", (await resposta.CorpoAsync()).GetProperty("status").GetString());
+    }
+
+    // ------------------------------------------------------------------ validação de CPF
+
+    [Fact]
+    public async Task Criar_com_cpf_de_digito_verificador_invalido_deve_devolver_400()
+    {
+        var resposta = await Client.PostAsync("/beneficiarios", Http.Json(CorpoDeCriacao("52998224700")));
+
+        Assert.Equal(HttpStatusCode.BadRequest, resposta.StatusCode);
+
+        var corpo = await resposta.CorpoAsync();
+        Assert.Contains(
+            corpo.GetProperty("detalhes").EnumerateArray(),
+            detalhe => detalhe.GetProperty("campo").GetString() == "cpf");
+    }
+
+    [Fact]
+    public async Task Criar_com_cpf_de_digitos_repetidos_deve_devolver_400()
+    {
+        var resposta = await Client.PostAsync("/beneficiarios", Http.Json(CorpoDeCriacao("11111111111")));
+
+        Assert.Equal(HttpStatusCode.BadRequest, resposta.StatusCode);
+    }
+
+    // ------------------------------------------------------------------ data de nascimento
+
+    [Fact]
+    public async Task Criar_com_data_de_nascimento_futura_deve_devolver_400()
+    {
+        var dataFutura = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1)).ToString("yyyy-MM-dd");
+
+        var resposta = await Client.PostAsync("/beneficiarios", Http.Json(new
+        {
+            NomeCompleto = "Maria Aparecida da Silva",
+            Cpf = "52998224725",
+            DataNascimento = dataFutura,
+            PlanoId = Planos.Bronze
+        }));
+
+        Assert.Equal(HttpStatusCode.BadRequest, resposta.StatusCode);
+
+        var corpo = await resposta.CorpoAsync();
+        Assert.Contains(
+            corpo.GetProperty("detalhes").EnumerateArray(),
+            detalhe => detalhe.GetProperty("campo").GetString() == "data_nascimento");
+    }
+
+    // ------------------------------------------------------------------ plano excluído
+
+    [Fact]
+    public async Task Atualizar_apontando_para_plano_excluido_deve_devolver_422()
+    {
+        var planoCriado = await (await Client.PostAsync("/planos", Http.Json(new
+        {
+            Nome = "Plano Temporario",
+            CodigoRegistroAns = "900001"
+        }))).CorpoAsync();
+        var planoId = planoCriado.GetProperty("id").GetGuid();
+
+        await Client.DeleteAsync($"/planos/{planoId}");
+
+        var beneficiario = (await fixture.SemearBeneficiariosAsync(1)).Single();
+
+        var resposta = await Client.PutAsync($"/beneficiarios/{beneficiario.Id}", Http.Json(new
+        {
+            NomeCompleto = "Maria Aparecida da Silva",
+            DataNascimento = "1990-05-12",
+            PlanoId = planoId,
+            Status = "ATIVO"
+        }));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resposta.StatusCode);
+    }
+
+    // ------------------------------------------------------------------ concorrência
+
+    // Resposta direta à pergunta de compreensão 1: a checagem prévia de CPF, sozinha, não
+    // impede a corrida entre duas requisições simultâneas. A garantia real é o índice único
+    // no banco (ver AppDbContext + BeneficiarioServico.SalvarAsync), e este teste comprova o
+    // efeito de ponta a ponta: das duas criações concorrentes, exatamente uma vence.
+    [Fact]
+    public async Task Criacoes_simultaneas_com_mesmo_cpf_devem_criar_apenas_um_beneficiario()
+    {
+        const string cpf = "39053344705";
+
+        var respostas = await Task.WhenAll(
+            Client.PostAsync("/beneficiarios", Http.Json(CorpoDeCriacao(cpf))),
+            Client.PostAsync("/beneficiarios", Http.Json(CorpoDeCriacao(cpf))));
+
+        Assert.Single(respostas, r => r.StatusCode == HttpStatusCode.Created);
+        Assert.Single(respostas, r => r.StatusCode == HttpStatusCode.Conflict);
+    }
+
+    // A checagem prévia de plano existente (GarantirPlanoExisteAsync) é só otimização de
+    // caminho feliz — sozinha não barra a corrida entre "excluir o plano" e "salvar um
+    // beneficiário apontando pra ele". Este teste contorna de propósito a checagem prévia do
+    // BeneficiarioServico (insere direto via SQL, como o resto da preparação de cenário desta
+    // suíte) para provar que a garantia real está no banco: o gatilho
+    // verificar_plano_ativo_beneficiario recusa o INSERT sozinho.
+    [Fact]
+    public async Task Inserir_beneficiario_direto_no_banco_com_plano_excluido_deve_ser_recusado_pelo_gatilho()
+    {
+        await fixture.UsarBancoAsync(async db =>
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"""UPDATE "Planos" SET "ExcluidoEm" = {DateTime.UtcNow} WHERE "Id" = {Planos.Bronze}""");
+
+            var excecao = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlAsync(
+                $"""
+                 INSERT INTO "Beneficiarios"
+                   ("Id", "NomeCompleto", "Cpf", "DataNascimento", "Status", "PlanoId", "DataCadastro")
+                 VALUES
+                   ({Guid.NewGuid()}, {"Nome Qualquer"}, {"39053344705"}, {new DateOnly(1990, 1, 1)},
+                    {"ATIVO"}, {Planos.Bronze}, {DateTime.UtcNow})
+                 """));
+
+            Assert.Equal("PL001", excecao.SqlState);
+        });
     }
 }
