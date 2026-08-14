@@ -39,6 +39,9 @@ namespace Desafio.Api.Infraestrutura.Migrations
                     b.Property<DateOnly>("DataNascimento")
                         .HasColumnType("date");
 
+                    b.Property<DateTime?>("ExcluidoEm")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("NomeCompleto")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -53,6 +56,9 @@ namespace Desafio.Api.Infraestrutura.Migrations
                         .HasColumnType("character varying(10)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Cpf")
+                        .IsUnique();
 
                     b.HasIndex("PlanoId");
 
@@ -91,13 +97,11 @@ namespace Desafio.Api.Infraestrutura.Migrations
 
             modelBuilder.Entity("Desafio.Api.Dominio.Beneficiario", b =>
                 {
-                    b.HasOne("Desafio.Api.Dominio.Plano", "Plano")
+                    b.HasOne("Desafio.Api.Dominio.Plano", null)
                         .WithMany()
                         .HasForeignKey("PlanoId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
-
-                    b.Navigation("Plano");
                 });
 #pragma warning restore 612, 618
         }
