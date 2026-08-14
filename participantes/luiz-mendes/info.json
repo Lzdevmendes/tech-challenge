@@ -1,0 +1,12 @@
+{
+  "identificador": "luiz-mendes",
+  "nome": "Luiz Mendes",
+  "email": "lzmendestechdev@gmail.com",
+  "imagem_api": "lzmendesdev/desafio-4tech-api:1.0.0",
+  "imagem_web": "lzmendesdev/desafio-4tech-web:1.0.0",
+  "stack": [
+    "dotnet-10",
+    "postgres-17",
+    "angular-20"
+  ]
+}
