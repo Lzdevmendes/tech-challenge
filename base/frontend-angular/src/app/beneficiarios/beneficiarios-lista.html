@@ -1,0 +1,84 @@
+<div class="cabecalho">
+  <h2>Beneficiários</h2>
+  <button type="button" (click)="novo.emit()">Novo beneficiário</button>
+</div>
+
+<div class="filtros">
+  <label>
+    Situação
+    <select (change)="aplicarFiltroStatus($any($event.target).value)">
+      <option value="">Todas</option>
+      <option value="ATIVO">Ativo</option>
+      <option value="INATIVO">Inativo</option>
+    </select>
+  </label>
+
+  <label>
+    Plano
+    <select (change)="aplicarFiltroPlano($any($event.target).value)">
+      <option value="">Todos</option>
+      @for (plano of planos(); track plano.id) {
+        <option [value]="plano.id">{{ plano.nome }}</option>
+      }
+    </select>
+  </label>
+</div>
+
+@if (erro()) {
+  <p class="aviso erro">{{ erro() }}</p>
+}
+
+@if (carregando()) {
+  <p class="aviso">Carregando beneficiários...</p>
+} @else if (beneficiarios().length === 0) {
+  <p class="aviso">Nenhum beneficiário encontrado.</p>
+} @else {
+  <table>
+    <thead>
+      <tr>
+        <th>Nome completo</th>
+        <th>CPF</th>
+        <th>Nascimento</th>
+        <th>Situação</th>
+        <th>Plano</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (beneficiario of beneficiarios(); track beneficiario.id) {
+        <tr>
+          <td>{{ beneficiario.nome_completo }}</td>
+          <td>{{ beneficiario.cpf }}</td>
+          <td>{{ beneficiario.data_nascimento }}</td>
+          <td>{{ beneficiario.status }}</td>
+          <td>{{ nomeDoPlano(beneficiario.plano_id) }}</td>
+          <td class="acoes">
+            @if (confirmandoExclusaoId() === beneficiario.id) {
+              <span class="confirmacao">Confirma excluir?</span>
+              <button
+                type="button"
+                class="perigo"
+                (click)="confirmarExclusao(beneficiario)"
+                [disabled]="excluindoId() === beneficiario.id"
+              >
+                Sim
+              </button>
+              <button type="button" (click)="cancelarExclusao()">Não</button>
+            } @else {
+              <button type="button" (click)="editar.emit(beneficiario.id)">Editar</button>
+              <button type="button" (click)="pedirConfirmacaoDeExclusao(beneficiario.id)">Excluir</button>
+            }
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+
+  <div class="paginacao">
+    <button type="button" (click)="irParaPagina(pagina() - 1)" [disabled]="pagina() <= 1">Anterior</button>
+    <span>Página {{ pagina() }} de {{ totalDePaginas() }} ({{ total() }} no total)</span>
+    <button type="button" (click)="irParaPagina(pagina() + 1)" [disabled]="pagina() >= totalDePaginas()">
+      Próxima
+    </button>
+  </div>
+}
