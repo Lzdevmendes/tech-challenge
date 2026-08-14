@@ -1,0 +1,11 @@
+<section class="cartao">
+  @if (modoFormulario()) {
+    <app-beneficiario-formulario
+      [beneficiarioId]="idEmEdicao()"
+      (salvo)="voltarParaLista()"
+      (cancelado)="voltarParaLista()"
+    />
+  } @else {
+    <app-beneficiarios-lista (novo)="novo()" (editar)="editar($event)" />
+  }
+</section>
